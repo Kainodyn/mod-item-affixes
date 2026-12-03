@@ -8,6 +8,7 @@
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Log.h"
+#include "Mail.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -99,21 +100,26 @@ ImprintDef const* ImprintMgr::GetDef(uint32 imprintId) const
     return (it != _defs.end()) ? &it->second : nullptr;
 }
 
-ImprintInstance const* ImprintMgr::GetInstance(uint64 itemGuid)
+std::optional<ImprintInstance> ImprintMgr::GetInstance(uint64 itemGuid)
 {
-    auto it = _instances.find(itemGuid);
-    if (it != _instances.end())
-        return &it->second;
+    {
+        std::shared_lock lock(_instancesLock);
+        auto it = _instances.find(itemGuid);
+        if (it != _instances.end())
+            return it->second;
+    }
 
     // Lazy-load from DB for items that are in bags (never trigger OnItemEquipped).
+    // The query runs without the lock held.
     QueryResult result = CharacterDatabase.Query(
         "SELECT imprint_id, extractions_left FROM item_imprint WHERE item_guid = {}", itemGuid);
     if (!result)
-        return nullptr;
+        return std::nullopt;
 
     Field* f = result->Fetch();
-    _instances[itemGuid] = ImprintInstance{ f[0].Get<uint32>(), f[1].Get<uint32>() };
-    return &_instances[itemGuid];
+    ImprintInstance inst{ f[0].Get<uint32>(), f[1].Get<uint32>() };
+    std::unique_lock lock(_instancesLock);
+    return _instances.try_emplace(itemGuid, inst).first->second;
 }
 
 // ---------------------------------------------------------------------------
@@ -230,18 +236,11 @@ void ImprintMgr::OnItemEquipped(Player* player, Item* item)
 
     uint64 guid = item->GetGUID().GetRawValue();
 
-    // Load from DB if not yet cached
-    if (_instances.find(guid) == _instances.end())
-    {
-        QueryResult result = CharacterDatabase.Query(
-            "SELECT imprint_id, extractions_left FROM item_imprint WHERE item_guid = {}", guid);
-        if (!result)
-            return;  // item has no Imprint
-        Field* f = result->Fetch();
-        _instances[guid] = ImprintInstance{ f[0].Get<uint32>(), f[1].Get<uint32>() };
-    }
-
-    ImprintInstance const& inst = _instances[guid];
+    // Cache first, then DB (GetInstance handles both under _instancesLock)
+    std::optional<ImprintInstance> instOpt = GetInstance(guid);
+    if (!instOpt)
+        return;  // item has no Imprint
+    ImprintInstance const inst = *instOpt;
 
     // Track in player data — guard against double-application when login fires equip hooks
     // before OnPlayerLogin's explicit loop.
@@ -321,7 +320,10 @@ bool ImprintMgr::HasImprintEquipped(Player* player, uint32 imprintId) const
 
 void ImprintMgr::SaveInstance(uint64 itemGuid, uint32 imprintId, uint32 extractionsLeft)
 {
-    _instances[itemGuid] = ImprintInstance{ imprintId, extractionsLeft };
+    {
+        std::unique_lock lock(_instancesLock);
+        _instances[itemGuid] = ImprintInstance{ imprintId, extractionsLeft };
+    }
     CharacterDatabase.Execute(
         "REPLACE INTO item_imprint (item_guid, imprint_id, extractions_left) VALUES ({}, {}, {})",
         itemGuid, imprintId, extractionsLeft);
@@ -329,7 +331,10 @@ void ImprintMgr::SaveInstance(uint64 itemGuid, uint32 imprintId, uint32 extracti
 
 void ImprintMgr::DeleteInstance(uint64 itemGuid)
 {
-    _instances.erase(itemGuid);
+    {
+        std::unique_lock lock(_instancesLock);
+        _instances.erase(itemGuid);
+    }
     CharacterDatabase.Execute(
         "DELETE FROM item_imprint WHERE item_guid = {}", itemGuid);
 }
@@ -345,7 +350,7 @@ std::pair<uint8,uint8> ImprintMgr::FindRuneInBags(Player* player, uint32& outImp
     {
         if (!item)
             return false;
-        ImprintInstance const* inst = GetInstance(item->GetGUID().GetRawValue());
+        std::optional<ImprintInstance> const inst = GetInstance(item->GetGUID().GetRawValue());
         if (!inst)
             return false;
         ImprintDef const* def = GetDef(inst->imprintId);
@@ -444,7 +449,7 @@ bool ImprintMgr::ExtractImprint(Player* player, Item* sourceItem)
         return false;
 
     uint64 guid = sourceItem->GetGUID().GetRawValue();
-    ImprintInstance const* inst = GetInstance(guid);
+    std::optional<ImprintInstance> const inst = GetInstance(guid);
     if (!inst)
     {
         ChatHandler(player->GetSession()).SendSysMessage("This item has no Imprint to extract.");
@@ -490,10 +495,14 @@ bool ImprintMgr::ExtractImprint(Player* player, Item* sourceItem)
         return false;
     }
 
-    // Remove source item from bag/equip slot before creating the rune.
-    player->RemoveItem(sourceItem->GetBagSlot(), sourceItem->GetSlot(), true);
+    // Remember where the source item lives. It must stay in place until it is
+    // destroyed: RemoveItem() would reset its slot to NULL_SLOT and make the
+    // later DestroyItem() a no-op (the item came back after relog).
+    uint8 const srcBag  = sourceItem->GetBagSlot();
+    uint8 const srcSlot = sourceItem->GetSlot();
+    bool  const wasEquipped = sourceItem->IsEquipped();
 
-    // Create the Rune in bags
+    // Create the Rune first (dest was validated above), so a failure loses nothing.
     Item* runeItem = player->StoreNewItem(dest, def->runeItemId, true);
     if (!runeItem)
     {
@@ -505,9 +514,16 @@ bool ImprintMgr::ExtractImprint(Player* player, Item* sourceItem)
     uint64 runeGuid = runeItem->GetGUID().GetRawValue();
     SaveInstance(runeGuid, inst->imprintId, newExtractionsLeft);
 
-    // Update the source item's extractions_left (item is destroyed — just delete the row)
+    // The source item is destroyed: drop its imprint row, then the item itself
+    // (DestroyItem also deletes it from the characters DB on next save).
     DeleteInstance(guid);
-    player->DestroyItem(sourceItem->GetBagSlot(), sourceItem->GetSlot(), true);
+    player->DestroyItem(srcBag, srcSlot, true);
+    sourceItem = nullptr;  // freed by DestroyItem
+
+    // DestroyItem does not fire OnPlayerUnequip: strip the destroyed item's
+    // affix stats, SpellMods and imprint effect now.
+    if (wasEquipped)
+        sItemAffixMgr->ResyncEquipment(player);
 
     ChatHandler(player->GetSession()).PSendSysMessage(
         "Extracted: |cffA335EE{} Rune|r ({} extraction(s) remaining on this Rune).",
@@ -550,7 +566,7 @@ bool ImprintMgr::ApplyImprint(Player* player, Item* targetItem)
         return false;
 
     uint64 runeGuid = runeItem->GetGUID().GetRawValue();
-    ImprintInstance const* runeInst = GetInstance(runeGuid);
+    std::optional<ImprintInstance> const runeInst = GetInstance(runeGuid);
     if (!runeInst)
         return false;
 
@@ -597,7 +613,7 @@ bool ImprintMgr::ApplyImprintDirect(Player* player, Item* runeItem, Item* target
     uint64 targetGuid = targetItem->GetGUID().GetRawValue();
 
     // Rune must carry an Imprint instance
-    ImprintInstance const* runeInst = GetInstance(runeGuid);
+    std::optional<ImprintInstance> const runeInst = GetInstance(runeGuid);
     if (!runeInst)
     {
         ChatHandler(player->GetSession()).SendSysMessage("This item is not an Imprint Rune.");
@@ -759,7 +775,7 @@ bool ImprintMgr::OnItemDisenchanted(Player* player, uint64 itemGuid)
         return false;
 
     // The item is already gone from the world; our item_imprint row survives.
-    ImprintInstance const* inst = GetInstance(itemGuid);
+    std::optional<ImprintInstance> const inst = GetInstance(itemGuid);
     if (!inst)
         return false;  // item had no Imprint — nothing to do
 
@@ -779,21 +795,47 @@ bool ImprintMgr::OnItemDisenchanted(Player* player, uint64 itemGuid)
 
     uint32 newExtractions = inst->extractionsLeft - 1;
 
-    // Grant rune to player's bags.
+    // Grant rune to player's bags; with no room, mail it so the Imprint is never lost.
+    // (The disenchant already destroyed the item, so it cannot be refused here.)
+    bool mailed = false;
+    Item* runeItem = nullptr;
     ItemPosCountVec dest;
     if (player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, def->runeItemId, 1) == EQUIP_ERR_OK)
+        runeItem = player->StoreNewItem(dest, def->runeItemId, true);
+
+    if (!runeItem)
     {
-        Item* runeItem = player->StoreNewItem(dest, def->runeItemId, true);
+        runeItem = Item::CreateItem(def->runeItemId, 1, player);
         if (runeItem)
-            SaveInstance(runeItem->GetGUID().GetRawValue(), inst->imprintId, newExtractions);
+        {
+            CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+            runeItem->SaveToDB(trans);
+            MailDraft("Imprint Rune",
+                      "Your bags were full when you disenchanted an imprinted item. Here is the recovered Rune.")
+                .AddItem(runeItem)
+                .SendMailTo(trans, MailReceiver(player, player->GetGUID().GetCounter()),
+                            MailSender(MAIL_NORMAL, player->GetGUID().GetCounter(), MAIL_STATIONERY_GM));
+            CharacterDatabase.CommitTransaction(trans);
+            mailed = true;
+        }
     }
+
+    if (!runeItem)
+    {
+        LOG_ERROR("module", "mod-item-affixes: could not create Rune {} for {} (imprint {} lost)",
+            def->runeItemId, player->GetName(), inst->imprintId);
+        DeleteInstance(itemGuid);
+        return false;
+    }
+
+    SaveInstance(runeItem->GetGUID().GetRawValue(), inst->imprintId, newExtractions);
 
     // Clean up the source item's row.
     DeleteInstance(itemGuid);
 
     ChatHandler(player->GetSession()).PSendSysMessage(
-        "You recover a |cffA335EE{} Rune|r from the disenchanted item ({} extraction(s) remaining on rune).",
-        def->name, newExtractions);
+        "You recover a |cffA335EE{} Rune|r from the disenchanted item ({} extraction(s) remaining on rune){}.",
+        def->name, newExtractions, mailed ? " - your bags were full, it was sent to your mailbox" : "");
 
     return true;
 }

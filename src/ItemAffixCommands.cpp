@@ -20,22 +20,22 @@ public:
     {
         static ChatCommandTable progressionCommandTable =
         {
-            { "info",       HandleAffixProgressionInfoCommand,       rbac::RBAC_PERM_COMMAND_GM, Console::No },
-            { "grantxp",    HandleAffixProgressionGrantXpCommand,    rbac::RBAC_PERM_COMMAND_GM, Console::No },
-            { "reset",      HandleAffixProgressionResetCommand,      rbac::RBAC_PERM_COMMAND_GM, Console::No },
-            { "bossdebug",  HandleAffixProgressionBossDebugCommand,  rbac::RBAC_PERM_COMMAND_GM, Console::No },
+            { "info",       HandleAffixProgressionInfoCommand,       SEC_GAMEMASTER,     Console::No },
+            { "grantxp",    HandleAffixProgressionGrantXpCommand,    SEC_ADMINISTRATOR,  Console::No },
+            { "reset",      HandleAffixProgressionResetCommand,      SEC_ADMINISTRATOR,  Console::No },
+            { "bossdebug",  HandleAffixProgressionBossDebugCommand,  SEC_GAMEMASTER,     Console::No },
         };
         static ChatCommandTable reforgeCommandTable =
         {
-            { "status",  HandleAffixReforgeStatusCommand,  rbac::RBAC_PERM_COMMAND_GM, Console::No },
-            { "roll",    HandleAffixReforgeRollCommand,    rbac::RBAC_PERM_COMMAND_GM, Console::No },
-            { "pick",    HandleAffixReforgePickCommand,    rbac::RBAC_PERM_COMMAND_GM, Console::No },
+            { "status",  HandleAffixReforgeStatusCommand,  SEC_GAMEMASTER,     Console::No },
+            { "roll",    HandleAffixReforgeRollCommand,    SEC_ADMINISTRATOR,  Console::No },
+            { "pick",    HandleAffixReforgePickCommand,    SEC_ADMINISTRATOR,  Console::No },
         };
         static ChatCommandTable affixCommandTable =
         {
-            { "reroll",       HandleAffixRerollCommand,   rbac::RBAC_PERM_COMMAND_GM, Console::No },
-            { "info",         HandleAffixInfoCommand,     rbac::RBAC_PERM_COMMAND_GM, Console::No },
-            { "talents",      HandleAffixTalentsCommand,  rbac::RBAC_PERM_COMMAND_GM, Console::No },
+            { "reroll",       HandleAffixRerollCommand,   SEC_ADMINISTRATOR,  Console::No },
+            { "info",         HandleAffixInfoCommand,     SEC_GAMEMASTER,     Console::No },
+            { "talents",      HandleAffixTalentsCommand,  SEC_GAMEMASTER,     Console::No },
             { "progression",  progressionCommandTable },
             { "reforge",      reforgeCommandTable },
         };
