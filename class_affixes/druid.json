@@ -261,7 +261,7 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  8921,
                                        "flags":  [
-                                                     32,
+                                                     2,
                                                      0,
                                                      0
                                                  ],
@@ -298,7 +298,7 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  8921,
                                        "flags":  [
-                                                     32,
+                                                     2,
                                                      0,
                                                      0
                                                  ],
@@ -328,7 +328,7 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  8921,
                                        "flags":  [
-                                                     32,
+                                                     2,
                                                      0,
                                                      0
                                                  ],
@@ -370,14 +370,14 @@
                         "target":  {
                                        "family":  7,
                                        "family_name":  "DRUID",
-                                       "carrier_spell_id":  50288,
+                                       "carrier_spell_id":  48505,
                                        "flags":  [
                                                      0,
-                                                     128,
-                                                     0
+                                                     8388608,
+                                                     256
                                                  ],
                                        "verified":  true,
-                                       "verify_command":  ".spellinfo all 50288"
+                                       "verify_command":  ".spellinfo all 48505"
                                    },
                         "effect":  {
                                        "op":  0,
@@ -403,8 +403,8 @@
                                        "carrier_spell_id":  48505,
                                        "flags":  [
                                                      0,
-                                                     128,
-                                                     0
+                                                     8388608,
+                                                     256
                                                  ],
                                        "verified":  false,
                                        "verify_command":  ".spellinfo all 48505"
@@ -430,14 +430,14 @@
                         "target":  {
                                        "family":  7,
                                        "family_name":  "DRUID",
-                                       "carrier_spell_id":  50288,
+                                       "carrier_spell_id":  48505,
                                        "flags":  [
                                                      0,
-                                                     128,
-                                                     0
+                                                     8388608,
+                                                     256
                                                  ],
                                        "verified":  true,
-                                       "verify_command":  ".spellinfo all 50288"
+                                       "verify_command":  ".spellinfo all 48505"
                                    },
                         "effect":  {
                                        "op":  0,
@@ -469,8 +469,8 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  42231,
                                        "flags":  [
+                                                     4194304,
                                                      0,
-                                                     16,
                                                      0
                                                  ],
                                        "verified":  true,
@@ -499,8 +499,8 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  16914,
                                        "flags":  [
+                                                     4194304,
                                                      0,
-                                                     16,
                                                      0
                                                  ],
                                        "verified":  false,
@@ -529,7 +529,7 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  5185,
                                        "flags":  [
-                                                     8192,
+                                                     32,
                                                      0,
                                                      0
                                                  ],
@@ -559,7 +559,7 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  5185,
                                        "flags":  [
-                                                     8192,
+                                                     32,
                                                      0,
                                                      0
                                                  ],
@@ -589,7 +589,7 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  5185,
                                        "flags":  [
-                                                     8192,
+                                                     32,
                                                      0,
                                                      0
                                                  ],
@@ -619,7 +619,7 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  5185,
                                        "flags":  [
-                                                     8192,
+                                                     32,
                                                      0,
                                                      0
                                                  ],
@@ -753,7 +753,7 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  8936,
                                        "flags":  [
-                                                     256,
+                                                     64,
                                                      0,
                                                      0
                                                  ],
@@ -783,7 +783,7 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  8936,
                                        "flags":  [
-                                                     256,
+                                                     64,
                                                      0,
                                                      0
                                                  ],
@@ -813,7 +813,7 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  8936,
                                        "flags":  [
-                                                     256,
+                                                     64,
                                                      0,
                                                      0
                                                  ],
@@ -843,7 +843,7 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  8936,
                                        "flags":  [
-                                                     256,
+                                                     64,
                                                      0,
                                                      0
                                                  ],
@@ -881,7 +881,7 @@
                                        "carrier_spell_id":  33763,
                                        "flags":  [
                                                      0,
-                                                     2097152,
+                                                     16,
                                                      0
                                                  ],
                                        "verified":  false,
@@ -911,7 +911,7 @@
                                        "carrier_spell_id":  33763,
                                        "flags":  [
                                                      0,
-                                                     2097152,
+                                                     16,
                                                      0
                                                  ],
                                        "verified":  false,
@@ -941,7 +941,7 @@
                                        "carrier_spell_id":  33763,
                                        "flags":  [
                                                      0,
-                                                     2097152,
+                                                     16,
                                                      0
                                                  ],
                                        "verified":  false,
@@ -979,7 +979,7 @@
                                        "flags":  [
                                                      0,
                                                      0,
-                                                     2
+                                                     2097152
                                                  ],
                                        "verified":  false,
                                        "verify_command":  ".spellinfo all 1079"
@@ -1009,7 +1009,7 @@
                                        "flags":  [
                                                      0,
                                                      0,
-                                                     2
+                                                     2097152
                                                  ],
                                        "verified":  false,
                                        "verify_command":  ".spellinfo all 1079"
@@ -1039,7 +1039,7 @@
                                        "flags":  [
                                                      0,
                                                      0,
-                                                     2
+                                                     2097152
                                                  ],
                                        "verified":  false,
                                        "verify_command":  ".spellinfo all 1079"
@@ -1074,7 +1074,7 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  1822,
                                        "flags":  [
-                                                     64,
+                                                     4096,
                                                      0,
                                                      0
                                                  ],
@@ -1111,7 +1111,7 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  1822,
                                        "flags":  [
-                                                     64,
+                                                     4096,
                                                      0,
                                                      0
                                                  ],
@@ -1171,7 +1171,7 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  5185,
                                        "flags":  [
-                                                     8192,
+                                                     32,
                                                      0,
                                                      0
                                                  ],
@@ -1201,7 +1201,7 @@
                                        "family_name":  "DRUID",
                                        "carrier_spell_id":  8936,
                                        "flags":  [
-                                                     256,
+                                                     64,
                                                      0,
                                                      0
                                                  ],
@@ -1445,9 +1445,9 @@
                                     }
                     },
                     {
-                        "id":  7045,
+                        "id":  7045, "_retired": "2026-12-03 QA: Treants are guardians; owner SpellMods do not reach their damage.",
                         "name":  "Force of Nature: +15% Damage",
-                        "weight":  100,
+                        "weight":  0,
                         "spec_tree":  0,
                         "min_quality":  1,
                         "target":  {
@@ -1535,9 +1535,9 @@
                                     }
                     },
                     {
-                        "id":  7048,
+                        "id":  7048, "_retired": "2026-12-03 QA: Treants are guardians; owner SpellMods do not reach their damage.",
                         "name":  "Force of Nature: +20% Damage, -30s Cooldown",
-                        "weight":  10,
+                        "weight":  0,
                         "spec_tree":  0,
                         "min_quality":  2,
                         "target":  {
@@ -1590,8 +1590,8 @@
                                        "verify_command":  ".spellinfo all 339"
                                    },
                         "effect":  {
-                                       "op":  0,
-                                       "op_name":  "DAMAGE",
+                                       "op":  22,
+                                       "op_name":  "DOT",
                                        "modifier":  108,
                                        "modifier_name":  "PCT",
                                        "value":  15
@@ -1729,9 +1729,9 @@
                                     }
                     },
                     {
-                        "id":  7054,
+                        "id":  7054, "_retired": "2026-12-03 QA: Faerie Fire deals no damage.",
                         "name":  "Faerie Fire: +15% Damage",
-                        "weight":  100,
+                        "weight":  0,
                         "spec_tree":  0,
                         "min_quality":  1,
                         "target":  {
@@ -1759,9 +1759,9 @@
                                     }
                     },
                     {
-                        "id":  7055,
+                        "id":  7055, "_retired": "2026-12-03 QA: Faerie Fire deals no damage.",
                         "name":  "Faerie Fire: +5% Crit",
-                        "weight":  100,
+                        "weight":  0,
                         "spec_tree":  0,
                         "min_quality":  1,
                         "target":  {
@@ -1789,9 +1789,9 @@
                                     }
                     },
                     {
-                        "id":  7056,
+                        "id":  7056, "_retired": "2026-12-03 QA: Faerie Fire deals no damage.",
                         "name":  "Faerie Fire: +20% Damage, +5% Crit",
-                        "weight":  10,
+                        "weight":  0,
                         "spec_tree":  0,
                         "min_quality":  2,
                         "target":  {

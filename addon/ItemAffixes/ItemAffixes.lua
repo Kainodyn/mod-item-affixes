@@ -96,6 +96,14 @@ local function GetItemUniqueId(link)
     return tonumber(link:match("|Hitem:%-?%d+:%-?%d+:%-?%d+:%-?%d+:%-?%d+:%-?%d+:%-?%d+:(%d+)"))
 end
 
+-- Compare tooltips (ShoppingTooltip1/2) reset the render guard in OnTooltipCleared,
+-- which fires on every client refill; resetting it again in post-hooks would append
+-- the lines twice. Other tooltips keep resetting in their post-hooks as before.
+-- (Ported from the coa branch, 2be5e81.)
+local function ResetAffixKey(tooltip)
+    if not tooltip._affixUsesClearHook then tooltip._affixLinesKey = nil end
+end
+
 -- Send a PEEK request for an item, subject to per-item rate limiting.
 local function RequestPeek(uniqueId)
     if not uniqueId or uniqueId == 0 then return end
@@ -608,7 +616,7 @@ function AFXM:OnServerMsg(msg)
             for _, ttName in ipairs({"ShoppingTooltip1", "ShoppingTooltip2"}) do
                 local tt = _G[ttName]
                 if tt and tt:IsShown() and tt._affixCompareEquipSlot == slot then
-                    tt._affixLinesKey = nil
+                    ResetAffixKey(tt)
                     AddAffixLines(tt, 255, slot)
                 end
             end
@@ -1227,6 +1235,58 @@ function AFXM:ScheduleTalentUpdate()
 end
 
 -- Appends a bonus rank note to the talent tooltip for any talent that has an affix bonus.
+-- Shared by the default talent UI and DragonUI: edits the GameTooltip that SetTalent filled.
+function AFXM:DecorateTalentTooltip(currentRank, maxRank, bonus)
+    if not bonus or bonus <= 0 or not GameTooltip:IsShown() then return end
+    local effectiveRank = currentRank + bonus
+    -- When currentRank==0 the game previews rank-1 values in the description.
+    local displayedRank = (currentRank > 0) and currentRank or 1
+
+    -- 1. Rewrite "Rank X/Y" → "Rank effectiveRank/Y"
+    local rankLine = _G["GameTooltipTextLeft2"]
+    if rankLine then
+        local txt = rankLine:GetText() or ""
+        local newTxt = txt:gsub("Rank %d+", "Rank " .. effectiveRank, 1)
+        if newTxt ~= txt then rankLine:SetText(newTxt) end
+    end
+
+    -- 2. Scale numbers in description lines (linear assumption — valid for all
+    --    current affixes; non-linear talents will use a lookup table once the
+    --    user's talent data file is delivered).
+    if effectiveRank ~= displayedRank then
+        local scale = effectiveRank / displayedRank
+        for i = 3, 10 do
+            local line = _G["GameTooltipTextLeft" .. i]
+            if not line then break end
+            local txt = line:GetText()
+            if not txt or txt == "" then break end
+            if txt:find("affix bonus") then break end
+            -- Match decimals first so "0.5" isn't split into "0" + "5".
+            local scaled = txt:gsub("%d+%.%d+", function(n)
+                local num = tonumber(n)
+                if not num then return n end
+                local result = num * scale
+                if result == math.floor(result) then
+                    return tostring(math.floor(result))
+                end
+                return string.format("%.1f", result)
+            end)
+            scaled = scaled:gsub("%d+", function(n)
+                local num = tonumber(n)
+                if not num then return n end
+                return tostring(math.floor(num * scale + 0.5))
+            end)
+            if scaled ~= txt then line:SetText(scaled) end
+        end
+    end
+
+    -- 3. Append gold bonus note and force tooltip resize.
+    GameTooltip:AddLine("|cffd4af37+" .. bonus
+        .. " affix bonus (effective "
+        .. effectiveRank .. "/" .. maxRank .. ")|r")
+    GameTooltip:Show()
+end
+
 -- GameTooltip:SetTalent is a C method we cannot intercept, so we append AFTER the
 -- button's own OnEnter completes (HookScript fires our fn after the original).
 -- _affixTipHooked guards against double-hooking when called multiple times.
@@ -1245,56 +1305,7 @@ local function HookTalentButtonTooltips()
                 local name, _, _, _, currentRank, maxRank = GetTalentInfo(ctab, capturedIdx)
                 if not name then return end
                 local bonus = AFXM.talentBonuses[name] or 0
-                if bonus <= 0 then return end
-                if not GameTooltip:IsShown() then return end
-
-                local effectiveRank = currentRank + bonus
-                -- When currentRank==0 the game previews rank-1 values in the description.
-                local displayedRank = (currentRank > 0) and currentRank or 1
-
-                -- 1. Rewrite "Rank X/Y" → "Rank effectiveRank/Y"
-                local rankLine = _G["GameTooltipTextLeft2"]
-                if rankLine then
-                    local txt = rankLine:GetText() or ""
-                    local newTxt = txt:gsub("Rank %d+", "Rank " .. effectiveRank, 1)
-                    if newTxt ~= txt then rankLine:SetText(newTxt) end
-                end
-
-                -- 2. Scale numbers in description lines (linear assumption — valid for all
-                --    current affixes; non-linear talents will use a lookup table once the
-                --    user's talent data file is delivered).
-                if effectiveRank ~= displayedRank then
-                    local scale = effectiveRank / displayedRank
-                    for i = 3, 10 do
-                        local line = _G["GameTooltipTextLeft" .. i]
-                        if not line then break end
-                        local txt = line:GetText()
-                        if not txt or txt == "" then break end
-                        if txt:find("affix bonus") then break end
-                        -- Match decimals first so "0.5" isn't split into "0" + "5".
-                        local scaled = txt:gsub("%d+%.%d+", function(n)
-                            local num = tonumber(n)
-                            if not num then return n end
-                            local result = num * scale
-                            if result == math.floor(result) then
-                                return tostring(math.floor(result))
-                            end
-                            return string.format("%.1f", result)
-                        end)
-                        scaled = scaled:gsub("%d+", function(n)
-                            local num = tonumber(n)
-                            if not num then return n end
-                            return tostring(math.floor(num * scale + 0.5))
-                        end)
-                        if scaled ~= txt then line:SetText(scaled) end
-                    end
-                end
-
-                -- 3. Append gold bonus note and force tooltip resize.
-                GameTooltip:AddLine("|cffd4af37+" .. bonus
-                    .. " affix bonus (effective "
-                    .. effectiveRank .. "/" .. maxRank .. ")|r")
-                GameTooltip:Show()
+                AFXM:DecorateTalentTooltip(currentRank, maxRank, bonus)
             end)
         end
     end
@@ -1346,6 +1357,22 @@ function AFXM:TryHookTalentFrames()
     end
 end
 
+-- DragonUI replaces the talent window with its own frames, so the PlayerTalentFrame hooks above
+-- never fire there. Our fork of DragonUI exposes TalentModule.RegisterRankBonus for this.
+local _dragonUIRegistered = false
+function AFXM:TryRegisterDragonUI()
+    if _dragonUIRegistered then return end
+    local tm = _G.DragonUI and _G.DragonUI.TalentModule
+    if not tm or type(tm.RegisterRankBonus) ~= "function" then return end
+    _dragonUIRegistered = true
+    tm.RegisterRankBonus(function(name)
+        return AFXM.talentBonuses[name] or 0
+    end, function(name, rank, maxRank, bonus)
+        AFXM:DecorateTalentTooltip(rank, maxRank, bonus)
+    end)
+    if AFX_DEBUG then print("|cff44DDFF[ItemAffixes]|r Registered DragonUI talent rank bonus") end
+end
+
 function AFXM:RebuildTalentBonuses()
     self.talentBonuses = {}
     if cache[255] then
@@ -1369,6 +1396,8 @@ function AFXM:RebuildTalentBonuses()
         end
     end
     self:UpdateTalentFrame()
+    local tm = _G.DragonUI and _G.DragonUI.TalentModule
+    if tm and tm.RefreshRankBonuses then pcall(tm.RefreshRankBonuses) end
     if AFXM:IsTalentDisplayActive() then
         self:ScheduleTalentUpdate()
     end
@@ -1643,7 +1672,7 @@ local function HookComparisonTooltip(tt)
     -- Path 1: SetInventoryItem("player", slot) — direct slot reference.
     pcall(function()
         hooksecurefunc(tt, "SetInventoryItem", function(self, unit, slot)
-            self._affixLinesKey = nil
+            ResetAffixKey(self)
             if unit == "player" then
                 AddAffixLines(self, 255, slot)
             elseif UnitIsPlayer(unit) then
@@ -1654,7 +1683,7 @@ local function HookComparisonTooltip(tt)
     -- Path 2: SetBagItem(bag, slot) — comparison against another bag item.
     pcall(function()
         hooksecurefunc(tt, "SetBagItem", function(self, bag, slot)
-            self._affixLinesKey = nil
+            ResetAffixKey(self)
             AddAffixLines(self, bag, slot)
         end)
     end)
@@ -1663,7 +1692,7 @@ local function HookComparisonTooltip(tt)
     -- uniqueId so we can use the already-cached bag=255 data.
     pcall(function()
         hooksecurefunc(tt, "SetHyperlink", function(self, link)
-            self._affixLinesKey = nil
+            ResetAffixKey(self)
             if not link then return end
             local slot = FindEquippedSlotByLink(link)
             if slot then
@@ -1686,6 +1715,35 @@ local function HookComparisonTooltip(tt)
             end
         end)
     end)
+    -- Path 4: the client refills ShoppingTooltip1/2 while the compare modifier
+    -- is held, not always through GameTooltip_ShowCompareItem, which wiped the
+    -- appended lines after a moment.  OnTooltipSetItem fires on every refill and
+    -- OnTooltipCleared resets the guard, so each refill gets the lines exactly
+    -- once.  (Ported from the coa branch, 2be5e81.)
+    if tt ~= ItemRefTooltip and tt.HookScript then
+        pcall(function()
+            tt:HookScript("OnTooltipCleared", function(self)
+                self._affixLinesKey = nil
+            end)
+            tt:HookScript("OnTooltipSetItem", function(self)
+                local _, link = self:GetItem()
+                if not link then return end
+                local slot = FindEquippedSlotByLink(link)
+                if not slot and (GetItemUniqueId(link) or 0) == 0 then
+                    -- No uniqueId in the link: match the equipped item by itemId.
+                    local itemId = link:match("item:(%d+)")
+                    for s = 1, 19 do
+                        local elink = GetInventoryItemLink("player", s)
+                        if elink and elink:match("item:(%d+)") == itemId then slot = s break end
+                    end
+                end
+                if not slot then return end
+                self._affixCompareEquipSlot = slot
+                AddAffixLines(self, 255, slot)
+            end)
+            tt._affixUsesClearHook = true
+        end)
+    end
     if AFX_DEBUG then
         local name = (tt.GetName and tt:GetName()) or "(unnamed)"
         print("|cff44DDFF[ItemAffixes]|r Hooked comparison tooltip: " .. name)
@@ -1787,7 +1845,7 @@ local function AddCompareTooltipAffixes()
             local resolvedSlot = ResolveEquippedSlot(invSlot)
             if resolvedSlot then
                 tt._affixCompareEquipSlot = resolvedSlot
-                tt._affixLinesKey = nil
+                ResetAffixKey(tt)
                 AddAffixLines(tt, 255, resolvedSlot)
             end
         end
@@ -2326,6 +2384,7 @@ local function Init()
     -- Talent UI may be lazy-loaded; TryHookTalentFrames is also called on every
     -- ADDON_LOADED event so hooks are set up whenever the frames become available.
     AFXM:TryHookTalentFrames()
+    AFXM:TryRegisterDragonUI()
 
     -- Hook character sheet crit display to show SpellMod crit bonus.
     -- CharacterFrame may also be lazy-loaded; TryHookCritDisplay is called on every
@@ -2366,6 +2425,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
         TryHookCritDisplay()
         TryHookInspectFrame()
         TryHookShoppingTooltips()
+        AFXM:TryRegisterDragonUI()
 
     elseif event == "CHAT_MSG_ADDON" then
         local pfx, msg = ...

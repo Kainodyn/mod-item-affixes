@@ -5,7 +5,9 @@
 #include "Player.h"     // SpellModifier, SpellModType (107=FLAT, 108=PCT), SpellModOp
 #include "SpellDefines.h" // SpellModOp enum values
 #include "Util.h"
+#include <mutex>
 #include <set>
+#include <shared_mutex>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -186,6 +188,9 @@ struct ItemAffixPlayerData : public DataMap::Base
     // base spell ID -> variant spell ID currently taught to the player.
     // Populated by CollectAndApplySpellSwaps; cleared by RemoveSpellSwaps.
     std::unordered_map<uint32, uint32> activeSpellSwaps;
+
+    // OnPlayerUpdate countdown for CheckEquipmentConsistency (ms).
+    uint32 equipCheckTimer = 0;
 };
 
 // Persisted affix record: one row in item_affix table (applied affixes only)
@@ -324,6 +329,16 @@ public:
     // excludeGuid: passed to ReapplyAllEquipped to exclude the item being unequipped.
     void SyncAffixes(Player* player, ObjectGuid excludeGuid = ObjectGuid::Empty);
 
+    // Full resync of affixes, imprints and progression SP after an equipment
+    // change that did not go through OnPlayerEquip/OnPlayerUnequip.
+    void ResyncEquipment(Player* player);
+
+    // OnPlayerUpdate: once per second, resync if any tracked item GUID is no
+    // longer equipped. OnPlayerUnequip only fires from Player::SwapItem, so an
+    // equipped item moved by the bag-button autostore opcode or destroyed
+    // would otherwise keep its mods until the next equip or relog.
+    void CheckEquipmentConsistency(Player* player, uint32 diff);
+
     AffixDefinition const* GetAffixDef(uint32 id) const;
 
     // Apply/remove one generic stat value directly on a player, independent of any
@@ -406,6 +421,11 @@ public:
     void SetQuestRewardInProgress(uint64 playerGuid, bool inProgress);
     bool IsQuestRewardInProgress(uint64 playerGuid) const;
 
+    // ItemAffixes.ExcludePlayerbots: true for a mod-playerbots bot when the
+    // option is on. Bot sessions are created without a socket, which the core
+    // reports as remote address "headless" (WorldSession ctor).
+    bool IsExcludedBot(Player* player) const;
+
 private:
     // Roll N distinct affix IDs for a pending slot; sets row to PENDING and sends OPTS.
     void HandleRollRequest(Player* player, Item* item, uint8 affixSlot,
@@ -477,6 +497,12 @@ private:
     // Equivalent to old Phase 0 + reapply.  Call for ".affix reapply" or GM correction.
     void ForceReapplySpellSwaps(Player* player);
 
+    // Base-spell restore after a swap variant goes away: highest rank for the
+    // player's level (never the max-rank carrier). Returns the rank now known.
+    uint32 RestoreBaseRank(Player* player, uint32 baseSpell);
+    // Drops base-chain ranks above the player's level (repairs old max-rank restores).
+    void RemoveRanksAboveLevel(Player* player, uint32 baseSpell);
+
     void LoadTalentAffixDefs();
     TalentAffixDef const* GetEligibleTalentAffix(Player* player, Item const* item, int8 specOverride = -1,
                                                   bool includeOtherSpecWeighted = false, uint32 ownSpecWeight = 1);
@@ -501,6 +527,11 @@ private:
     uint32 _classAffixMaxPerItem            = 0;     // 0 = unlimited (no cap); N = block once N class/spellmod affixes are APPLIED
     uint32 _badLuckStreakProtection         = 0;     // consecutive non-class options before next is forced class; 0 = disabled
     std::unordered_map<uint64, uint32> _optionStreak; // item GUID → consecutive non-class options seen this session
+    uint32 LoadOptionStreak(uint64 itemGuid) const;
+    void   StoreOptionStreak(uint64 itemGuid, uint32 value);
+    // Guards _optionStreak, _pendingReroll and _questRewardInProgress: they are
+    // touched from player opcode handlers on several map threads.
+    mutable std::mutex _stateLock;
     uint32 _talentAffixChanceGreen          = 10;    // % chance (0-100) an uncommon item rolls a talent affix
     uint32 _talentAffixChanceBlue           = 50;    // % chance (0-100) a rare item rolls a talent affix
     uint32 _talentAffixChancePurple         = 50;    // % chance (0-100) an epic item rolls a talent affix
@@ -518,6 +549,9 @@ private:
         int32 attackSpeedPct = 0;
     };
     std::unordered_map<uint64, PetStatBuff> _petStatBuffs;  // ownerGuid → accumulated pet stat buffs
+    // Guards _damageReductionPct and _petStatBuffs: read from damage hooks and
+    // creature updates on every map thread, written on equip/unequip.
+    mutable std::shared_mutex _statLock;
     uint8 _twoHanderBonusSlots      = 1;     // extra affix slots granted to 2H weapons (0 = no bonus)
     // Configurable option counts and reroll counts per quality tier
     uint8 _optionsCountGreen        = 1;     // how many options offered for green-quality items
@@ -537,6 +571,7 @@ private:
                                               // pool is counted vs. other-spec, for both prefix affixes and
                                               // talent affixes. 0 = fully random (default; every spec equally
                                               // likely); 1 = dominant spec counted twice (2x), 2 = 3x, etc.
+    bool  _excludePlayerbots        = true;  // skip all affix work for mod-playerbots bots
     bool  _d3ExcludeQuestRewards    = true;  // D3 mode only: quest reward items stay Manual-mode (UNROLLED)
                                               // instead of auto-rolling, so turning in a quest still feels
                                               // like picking a reward. Default true (this was the original ask).
